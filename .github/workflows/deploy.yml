@@ -59,7 +59,8 @@ jobs:
         uses: azure/CLI@v2
         with:
           inlineScript: |
-            az containerapp update               --name "$CONTAINER_APP"               --resource-group "$RESOURCE_GROUP"               --image "${{ steps.image.outputs.name }}:${{ github.sha }}"               az containerapp ingress update  --name "$CONTAINER_APP"  --resource-group "$RESOURCE_GROUP" --target-port 8080
+            az containerapp update               --name "$CONTAINER_APP"               --resource-group "$RESOURCE_GROUP"               --image "${{ steps.image.outputs.name }}:${{ github.sha }}"               
+            az containerapp ingress update  --name "$CONTAINER_APP"  --resource-group "$RESOURCE_GROUP" --target-port 8080
 
       - name: Show deployed app details
         uses: azure/CLI@v2
