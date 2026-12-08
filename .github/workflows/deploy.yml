@@ -47,9 +47,9 @@ jobs:
 
           IMAGE="${LOGIN_SERVER}/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
 
-          az acr build \
-            --registry "$ACR_NAME" \
-            --image "${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" \
+          az acr login --name "$ACR_NAME"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
             .
 
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
