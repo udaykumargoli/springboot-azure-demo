@@ -1,22 +1,22 @@
-
-name: Build and deploy Spring Boot to Azure Container Apps
+name: Build and deploy Spring Boot to AKS
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 env:
-  RESOURCE_GROUP: rg-springboot-demo
-  CONTAINER_APP: employee-service-app
+  ACR_NAME: ${{ vars.ACR_NAME }}
+  AKS_RESOURCE_GROUP: ${{ vars.AKS_RESOURCE_GROUP }}
+  AKS_CLUSTER_NAME: ${{ vars.AKS_CLUSTER_NAME }}
 
 jobs:
   build-test-publish-deploy:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -25,45 +25,50 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: "21"
           cache: maven
 
-      - name: Run tests and package
+      - name: Run tests
         run: mvn -B clean verify
-
-      - name: Set lowercase image name
-        id: image
-        shell: bash
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.image.outputs.name }}:${{ github.sha }}
 
       - name: Sign in to Azure
         uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-      - name: Deploy image to Azure Container Apps
-        uses: azure/CLI@v2
-        with:
-          inlineScript: |
-            az containerapp update               --name "$CONTAINER_APP"               --resource-group "$RESOURCE_GROUP"               --image "${{ steps.image.outputs.name }}:${{ github.sha }}"               
-            az containerapp ingress update  --name "$CONTAINER_APP"  --resource-group "$RESOURCE_GROUP" --target-port 8080
+      - name: Build and push image to ACR
+        id: image
+        shell: bash
+        run: |
+          LOGIN_SERVER="$(az acr show \
+            --name "$ACR_NAME" \
+            --query loginServer \
+            --output tsv)"
 
-      - name: Show deployed app details
-        uses: azure/CLI@v2
-        with:
-          inlineScript: |
-            az containerapp show               --name "$CONTAINER_APP"               --resource-group "$RESOURCE_GROUP"               --query "{provisioningState:properties.provisioningState,latestRevision:properties.latestRevisionName,fqdn:properties.configuration.ingress.fqdn}"               --output table
+          IMAGE="${LOGIN_SERVER}/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+
+          az acr build \
+            --registry "$ACR_NAME" \
+            --image "${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" \
+            .
+
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Deploy to AKS
+        shell: bash
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          az aks get-credentials \
+            --resource-group "$AKS_RESOURCE_GROUP" \
+            --name "$AKS_CLUSTER_NAME" \
+            --overwrite-existing
+
+          sed "s|IMAGE_PLACEHOLDER|${IMAGE}|g" k8s/deployment.yaml \
+            | kubectl apply -f -
+
+          kubectl rollout status deployment/employee-service --timeout=180s
+          kubectl get service employee-service
