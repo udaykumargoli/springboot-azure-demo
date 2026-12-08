@@ -50,7 +50,6 @@ jobs:
           az acr login --name "$ACR_NAME"
           docker build -t "$IMAGE" .
           docker push "$IMAGE"
-            .
 
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
